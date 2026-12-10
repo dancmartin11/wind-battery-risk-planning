@@ -1,0 +1,30 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Jupyter autosaves
+.ipynb_checkpoints/
+
+# Local environment variables
+.env
+.env.*
+!.env.example
+
+# Downloaded weather and generated datasets
+/data/raw/
+/data/processed/
+/data/synthetic/
+
+# Model checkpoints and training logs
+/checkpoints/
+/runs/
+
+# Local editor settings and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
