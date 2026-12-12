@@ -1,53 +1,67 @@
 # Wind and Battery Risk Planning
 
-How much battery storage does a wind-powered microgrid need to meet its reliability target? This project tests whether adding synthetic weather scenarios to historical records helps a planner choose a battery capacity that performs better on unseen weather.
+How much storage does a wind-powered microgrid in Toronto need to meet a reliability target? This project tests whether adding weather scenarios from a generative model helps a planner choose a battery that performs better on unseen Toronto weather.
 
-**Progress** | Weather collection and the hourly dispatch simulator are complete. Scenario generation and battery sizing are next.
+**Progress** | Three notebooks cover weather collection, hourly battery dispatch and four sets of weekly scenarios. Battery sizing and evaluation on unseen years are next.
 
-## Why sequence length matters
+## Why the length of a shortfall matters
 
-In the Toronto training simulation, wind generation fell below the reference load in 63.65% of hours. Runs longer than 24 hours accounted for 70.77% of the deficit energy across complete shortfall runs. The longest run lasted 238 hours.
+In the 2018–2022 Toronto simulation, wind generation exceeded total demand over five years but fell short in 63.65% of hours. An illustrative 100 kWh battery reduced the share of demand left unmet from 49.97% to 31.60%.
 
-An illustrative 100 kWh battery reduced unmet demand from 49.97% to 31.60% across the training period. It entered the longest shortfall with 17.80 kWh stored and ran empty shortly after the event crossed UTC midnight. That example shows why the sequence of weather before and during a shortfall matters to battery sizing.
+The longest complete shortfall lasted **238 hours**. The battery entered it with only 17.80 kWh stored and supplied 16.91 kWh of the 1,125.33 kWh deficit. The weather leading up to a shortfall determines how much energy the battery has when the wind drops.
+
+## What the generator captured
+
+A temporal Wasserstein generative adversarial network with gradient penalty (WGAN-GP) produced 260 synthetic weeks. We compared them with 260 weeks sampled with replacement from the same Toronto record used for training. Both sets use the same turbine and constant 5.294 kW load.
+
+| Before battery dispatch | Resampled Toronto | WGAN-GP after clipping |
+| --- | ---: | ---: |
+| Hours with generation below demand | 65.08% | 64.28% |
+| 90th percentile of the longest shortfall per week | 91 h | 65 h |
+| 90th percentile of total weekly energy deficit | 670.04 kWh | 597.18 kWh |
+| Longest shortfall observed within a week | 168 h | 136 h |
+
+The share of shortfall hours differed by just 0.80 percentage points. At the 90th percentile, the longest shortfall in a synthetic week was **26 hours shorter**. That gap could affect the capacity a planner selects. The sizing comparison will test whether it does.
+
+Rainfall was the clearest weakness. Only 31.89% of synthetic hours were dry after clipping, compared with 88.70% of Toronto training hours. Wind speed is the only weather variable used directly in the current power calculation.
 
 ## Reproduce the analysis
 
-From the repository root in PowerShell, using Python 3.12 and VS Code with the Jupyter extension:
+The reference run used Python 3.12.10 and PyTorch 2.11.0+cu128 on Windows. Run these commands in PowerShell from the repository root. The commented line is optional for compatible NVIDIA systems using the [reference PyTorch build](https://pytorch.org/get-started/previous-versions/).
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e . ipykernel
+
+# .\.venv\Scripts\python.exe -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+
+.\.venv\Scripts\python.exe -m pip install -e ".[notebooks,training]"
 ```
 
-Select the virtual environment as the notebook kernel. Run [01 Weather Data](notebooks/01_weather_data.ipynb) from the first cell. The first run needs internet access to retrieve ERA5 data via the [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api). Subsequent runs reuse local archives.
+In VS Code with the Jupyter extension, select `.venv` as the kernel. Run each notebook from the first cell in a fresh kernel. Notebook 03 uses CUDA when available and falls back to the CPU.
 
-The notebook indexes 17 annual ZIP files in `data/raw/weather/manifest.json`. Keep the manifest alongside its archives. Both are generated locally and excluded from Git.
+| Notebook | What it does |
+| --- | --- |
+| [01 · Historical Weather Data](notebooks/01_weather_data.ipynb) | Downloads hourly ERA5 weather through [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api), checks 17 annual archives and writes `data/raw/weather/manifest.json`. |
+| [02 · Wind Generation and Battery Simulation](notebooks/02_wind_battery_simulation.ipynb) | Converts wind speed to power, measures generation shortfalls and checks hourly energy balances with and without storage. |
+| [03 · Weather Scenarios](notebooks/03_weather_scenarios.ipynb) | Samples historical weeks, trains the WGAN-GP, compares weather and shortfalls, and writes `data/processed/weather_scenarios.npz`. |
 
-Run [02 Wind Generation and Battery Simulation](notebooks/02_wind_battery_simulation.ipynb) with the same kernel. It loads the Toronto training split from the manifest and runs the simulation without downloading weather again.
+The first weather download requires internet access. Later runs reuse the annual archives. Git excludes the raw data and generated scenarios. Keep the ZIP files, manifest and scenario archive together to reuse the exact inputs. Running Notebook 03 again replaces the scenario archive.
 
-## Planned comparison
+## Planned sizing comparison
 
-Use Toronto 2018-2022 as the historical baseline. Compare four ways to add scenarios to that baseline.
+Start with Toronto 2018–2022 alone. Compare it with four alternatives, each adding 260 weeks from one source.
 
 | Additional source | Question |
 | --- | --- |
-| Toronto 2013-2017 | Would a longer local history suffice? |
-| Hamilton Airport 2018-2022 | Does nearby weather add useful variation? |
-| Resampled Toronto training blocks | Does reusing historical sequences work as well as generation? |
-| Temporal WGAN-GP | Can learned sequences improve the sizing decision? |
+| Resampled Toronto, 2018–2022 | Does reusing historical weeks improve the sizing decision? |
+| Earlier Toronto, 2013–2017 | Does a longer local history improve the decision? |
+| Hamilton Airport, 2018–2022 | Does nearby weather add useful variation? |
+| Temporal WGAN-GP | Do generated weeks improve the decision beyond the historical alternatives? |
 
-Match the added scenario count and duration across augmented methods. Use the same turbine, battery, demand, cost assumptions and reliability target. Select the least-cost feasible candidate for each method and flag any method with no feasible candidate.
+Use the same turbine, demand, battery constraints, cost assumptions and reliability target for every method. Select the least-cost feasible candidate for each method and flag any method with no feasible candidate.
 
-Use Toronto 2023-2024 for validation. Freeze the design before evaluating 2025. Compare battery capacity (kWh), storage cost, unmet demand (kWh) and target attainment. Carry battery charge across midnight during continuous evaluation.
+Validate on continuous Toronto weather from 2023–2024. Freeze the design before evaluating 2025. Compare capacity, storage cost, unmet energy and target attainment, carrying stored energy across midnight.
 
-See [methodology and glossary](docs/methodology.md) and [design decisions](docs/decisions.md).
+## Project guide
 
-## Repository layout
-
-| Directory | Purpose |
-| --- | --- |
-| `data/` | Data source notes and local weather datasets |
-| `docs/` | Methodology, glossary and design decisions |
-| `notebooks/` | Numbered notebooks for data inspection, modeling, and evaluation |
-| `src/` | Reusable Python code for weather processing, scenario generation, and battery simulation |
-| `tests/` | Planned automated checks for weather processing and battery behavior |
+See the [methodology and glossary](docs/methodology.md) for equations, data splits and archive contents. The [design decisions](docs/decisions.md) explain the assumptions and alternatives. The [Python package](src/wind_battery/) contains the reusable implementation.

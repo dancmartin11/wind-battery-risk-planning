@@ -7,10 +7,11 @@ name = "wind-battery-risk-planning"
 version = "0.1.0"
 description = "Weather scenario generation and battery sizing for a wind-powered microgrid."
 requires-python = ">=3.10"
-dependencies = [
-    "pandas",
-    "requests",
-]
+dependencies = ["numpy", "pandas", "requests"]
+
+[project.optional-dependencies]
+notebooks = ["ipykernel", "matplotlib", "seaborn"]
+training = ["torch"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
