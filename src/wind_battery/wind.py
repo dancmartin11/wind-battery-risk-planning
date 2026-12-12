@@ -49,3 +49,32 @@ def find_complete_low_wind_spells(wind_speed: pd.Series, *, threshold: float) ->
     complete['crosses_utc_midnight'] = start_dates.ne(end_dates)
 
     return complete
+
+
+def estimate_turbine_power(hub_wind_mps: pd.Series, *, rated_power_kw: float, cut_in_mps: float, rated_speed_mps: float, cut_out_mps: float) -> pd.Series:
+    '''
+    Estimate turbine power from hourly hub-height wind speeds.
+
+    Args:
+        hub_wind_mps: Wind speeds in metres per second at the turbine hub.
+        rated_power_kw: Maximum modeled power in kilowatts.
+        cut_in_mps: Wind speed at which the power curve starts rising.
+        rated_speed_mps: Wind speed at which the turbine reaches rated power.
+        cut_out_mps: Wind speed at which the turbine shuts down.
+
+    Returns:
+        Estimated power in kilowatts, indexed like the input series.
+
+    Raises:
+        ValueError: If rated power is nonpositive or speed thresholds are invalid.
+    '''
+    if not (rated_power_kw > 0 and 0 <= cut_in_mps < rated_speed_mps < cut_out_mps):
+        raise ValueError('Set positive rated power and increasing speed thresholds.')
+
+    operating_wind_mps = hub_wind_mps.clip(lower = cut_in_mps, upper = rated_speed_mps)
+
+    # Scale the cubic ramp so it reaches rated power exactly at rated wind speed
+    power_fraction = ((operating_wind_mps ** 3 - cut_in_mps ** 3) / (rated_speed_mps ** 3 - cut_in_mps ** 3))
+    power_kw = rated_power_kw * power_fraction
+    
+    return power_kw.mask(hub_wind_mps.ge(cut_out_mps), 0.0).rename('wind_power_kw')

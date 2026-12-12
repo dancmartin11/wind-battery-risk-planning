@@ -2,13 +2,15 @@
 
 How much battery storage does a wind-powered microgrid need to meet its reliability target? This project tests whether adding synthetic weather scenarios to historical records helps a planner choose a battery capacity that performs better on unseen weather.
 
-**Progress** | Weather collection and exploratory analysis are complete. Simulation, scenario generation and sizing are planned. No capacity recommendation is available yet.
+**Progress** | Weather collection and the hourly dispatch simulator are complete. Scenario generation and battery sizing are next.
 
 ## Why sequence length matters
 
-At Toronto's 20th-percentile wind speed, nine complete low-wind episodes lasted longer than 24 hours. The longest lasted 44 hours. Splitting the record at midnight can hide periods when a battery has little opportunity to recharge. The next step is to measure how long simulated generation falls short of demand before choosing a scenario length.
+In the Toronto training simulation, wind generation fell below the reference load in 63.65% of hours. Runs longer than 24 hours accounted for 70.77% of the deficit energy across complete shortfall runs. The longest run lasted 238 hours.
 
-## Reproduce the weather analysis
+An illustrative 100 kWh battery reduced unmet demand from 49.97% to 31.60% across the training period. It entered the longest shortfall with 17.80 kWh stored and ran empty shortly after the event crossed UTC midnight. That example shows why the sequence of weather before and during a shortfall matters to battery sizing.
+
+## Reproduce the analysis
 
 From the repository root in PowerShell, using Python 3.12 and VS Code with the Jupyter extension:
 
@@ -20,6 +22,8 @@ python -m venv .venv
 Select the virtual environment as the notebook kernel. Run [01 Weather Data](notebooks/01_weather_data.ipynb) from the first cell. The first run needs internet access to retrieve ERA5 data via the [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api). Subsequent runs reuse local archives.
 
 The notebook indexes 17 annual ZIP files in `data/raw/weather/manifest.json`. Keep the manifest alongside its archives. Both are generated locally and excluded from Git.
+
+Run [02 Wind Generation and Battery Simulation](notebooks/02_wind_battery_simulation.ipynb) with the same kernel. It loads the Toronto training split from the manifest and runs the simulation without downloading weather again.
 
 ## Planned comparison
 

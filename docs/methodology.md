@@ -40,6 +40,28 @@ Count consecutive hours at or below each Toronto training percentile. Exclude ep
 
 Across 43,824 paired hours, Pearson correlation was 0.87. Using Toronto's 10th-percentile cutoff, Toronto was low in 10.08% of hours and Hamilton in 11.01%. Among Toronto's low-wind hours, Hamilton was also low in 54.21%. This measures overlap. Sizing value remains untested.
 
+## Wind generation and battery simulation
+
+Notebook 02 uses 43,824 hourly Toronto training records from 2018–2022.
+Estimate 30 m hub-height wind by multiplying ERA5 wind at 10 m by `(30 / 10) ** 0.14`. Apply a simplified 100 kW turbine curve with a cubic ramp from 3 to 12 m/s, rated output from 12 up to 25 m/s, and zero output below cut-in or at and above cut-out.
+
+Hold demand at 5.294 kW, equal to 70% of mean simulated training generation. A generation shortfall occurs whenever hourly generation is below that load. Sum the power deficits over each consecutive run to obtain its energy deficit before storage. Exclude runs touching the record boundaries from the duration comparison.
+
+| Candidate window (hours) | Complete runs exceeding it | Share of complete-run deficit energy |
+| ---: | ---: | ---: |
+| 24 | 342 | 70.77% |
+| 48 | 132 | 43.22% |
+| 72 | 57 | 25.30% |
+
+Start each continuous dispatch run with empty storage and carry charge forward every hour. Charge from wind surplus and discharge into a generation deficit, subject to usable energy capacity and a shared 10 kW power limit. Apply 95% efficiency in each direction.
+
+| Training case | Unmet energy (kWh) | Demand unmet | Hours with unmet load |
+| --- | ---: | ---: | ---: |
+| No storage | 115,945.57 | 49.97% | 27,893 |
+| Illustrative 100 kWh battery | 73,303.69 | 31.60% | 16,604 |
+
+The four-hour example checks dispatch against hand calculations. Across the training simulation, the maximum hourly grid balance residual was zero and the maximum stored-energy residual was approximately `7.1e-15 kWh`. These checks verify the implementation's arithmetic under the stated assumptions. The training comparison illustrates dispatch behavior before capacity selection and evaluation on unseen weather.
+
 ## Glossary
 
 - **Site-hour** means one hour at one location.
