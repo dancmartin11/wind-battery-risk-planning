@@ -4,7 +4,7 @@ Simulate hourly battery dispatch for a wind-powered microgrid.
 
 # Import required libraries
 import pandas as pd
-
+import numpy as np
 
 def simulate_battery_dispatch(net_power_kw: pd.Series, *, capacity_kwh: float, power_limit_kw: float,
                               charge_efficiency: float, discharge_efficiency: float) -> pd.DataFrame:
@@ -56,3 +56,16 @@ def simulate_battery_dispatch(net_power_kw: pd.Series, *, capacity_kwh: float, p
         })
 
     return pd.DataFrame(dispatch_rows, index = net_power_kw.index)
+
+
+def calculate_weekly_unmet_energy(net_power_windows_kw: np.ndarray, *,capacity_kwh: float, battery_settings: dict[str, float], time_step_hours: float) -> np.ndarray:
+    '''
+    Return unmet energy for each week starting with an empty battery.
+    '''
+    weekly_unmet_kwh = []
+
+    for net_power_kw in net_power_windows_kw:
+        dispatch = simulate_battery_dispatch(pd.Series(net_power_kw), capacity_kwh = capacity_kwh, **battery_settings)
+        weekly_unmet_kwh.append(dispatch['unmet_load_kw'].sum() * time_step_hours)
+
+    return np.array(weekly_unmet_kwh)

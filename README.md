@@ -1,29 +1,34 @@
 # Wind and Battery Risk Planning
 
-How much storage does a wind-powered microgrid in Toronto need to meet a reliability target? This project tests whether adding weather scenarios from a generative model helps a planner choose a battery that performs better on unseen Toronto weather.
+How much storage does a wind-powered microgrid in Toronto need to meet a reliability target? This project tests whether adding weather scenarios from a generative model helps select a battery that meets the same target with less capacity on unseen weather.
 
-**Progress** | Three notebooks cover weather collection, hourly battery dispatch and four sets of weekly scenarios. Battery sizing and evaluation on unseen years are next.
+Adding synthetic weeks reduced the selected capacity from **90 kWh to 75 kWh**. Both sizes met the **35% unmet-demand target** in 2025. The 75 kWh battery left about **698 kWh** more demand unmet that year, and both sizes missed the target in 2023-2024.
+
+## Battery sizing results
+
+Each augmented method adds 260 weeks from one source to the same 260-week Toronto baseline. The smallest tested capacity that meets the target on its planning weeks is carried forward to both unseen periods.
+
+| Planning method | Selected usable capacity | 2023-2024 unmet demand | 2025 unmet demand | 2025 unmet energy |
+| --- | ---: | ---: | ---: | ---: |
+| Toronto only | 90 kWh | 38.96% | 30.09% | 13,952.82 kWh |
+| Toronto + resampled Toronto | 105 kWh | 37.68% | 28.83% | 13,367.98 kWh |
+| Toronto + earlier Toronto | 90 kWh | 38.96% | 30.09% | 13,952.82 kWh |
+| Toronto + Hamilton Airport | No qualifying size | N/A | N/A | N/A |
+| Toronto + WGAN-GP | 75 kWh | 40.43% | 31.59% | 14,650.94 kWh |
+
+All three sizes passed in 2025 and missed the target in 2023-2024. The WGAN-GP choice uses 16.7% less capacity than Toronto alone. Under a common cost per usable kWh, the energy-capacity cost index drops from 100 to 83.33. That index covers the modeled capacity component of the cost.
 
 ## Why the length of a shortfall matters
 
-In the 2018–2022 Toronto simulation, wind generation exceeded total demand over five years but fell short in 63.65% of hours. An illustrative 100 kWh battery reduced the share of demand left unmet from 49.97% to 31.60%.
+In the 2018-2022 Toronto simulation, generation exceeded total demand over five years and still fell short in 63.65% of hours. The longest complete shortfall lasted **238 hours**. An illustrative 100 kWh battery entered that event with only 17.80 kWh stored and delivered 16.91 kWh against a 1,125.33 kWh deficit.
 
-The longest complete shortfall lasted **238 hours**. The battery entered it with only 17.80 kWh stored and supplied 16.91 kWh of the 1,125.33 kWh deficit. The weather leading up to a shortfall determines how much energy the battery has when the wind drops.
+Resampled Toronto and WGAN-GP had similar shortfall frequencies before dispatch. The 90th percentile of each week's longest shortfall was **91 hours** for resampled Toronto and **65 hours** for WGAN-GP. Their 90th-percentile weekly deficits were 670.04 kWh and 597.18 kWh, respectively.
 
-## What the generator captured
+## How closely the scenarios matched Toronto
 
-A temporal Wasserstein generative adversarial network with gradient penalty (WGAN-GP) produced 260 synthetic weeks. We compared them with 260 weeks sampled with replacement from the same Toronto record used for training. Both sets use the same turbine and constant 5.294 kW load.
+The temporal Wasserstein generative adversarial network with gradient penalty (WGAN-GP) generated 260 weeks of hourly temperature, humidity, rainfall and wind. Rain was a clear weakness. After clipping, only 31.89% of synthetic hours were dry, compared with 88.70% in the training record. Wind speed drives the modeled power output.
 
-| Before battery dispatch | Resampled Toronto | WGAN-GP after clipping |
-| --- | ---: | ---: |
-| Hours with generation below demand | 65.08% | 64.28% |
-| 90th percentile of the longest shortfall per week | 91 h | 65 h |
-| 90th percentile of total weekly energy deficit | 670.04 kWh | 597.18 kWh |
-| Longest shortfall observed within a week | 168 h | 136 h |
-
-The share of shortfall hours differed by just 0.80 percentage points. At the 90th percentile, the longest shortfall in a synthetic week was **26 hours shorter**. That gap could affect the capacity a planner selects. The sizing comparison will test whether it does.
-
-Rainfall was the clearest weakness. Only 31.89% of synthetic hours were dry after clipping, compared with 88.70% of Toronto training hours. Wind speed is the only weather variable used directly in the current power calculation.
+Complete-week MMD, temperature and wind autocorrelation errors, and the cross-variable correlation error were all highest for WGAN-GP in this sample. The [diagnostics notebook](notebooks/06_scenario_diagnostics.ipynb) compares the specific scenario sets used in the sizing experiment.
 
 ## Reproduce the analysis
 
@@ -44,24 +49,14 @@ In VS Code with the Jupyter extension, select `.venv` as the kernel. Run each no
 | [01 · Historical Weather Data](notebooks/01_weather_data.ipynb) | Downloads hourly ERA5 weather through [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api), checks 17 annual archives and writes `data/raw/weather/manifest.json`. |
 | [02 · Wind Generation and Battery Simulation](notebooks/02_wind_battery_simulation.ipynb) | Converts wind speed to power, measures generation shortfalls and checks hourly energy balances with and without storage. |
 | [03 · Weather Scenarios](notebooks/03_weather_scenarios.ipynb) | Samples historical weeks, trains the WGAN-GP, compares weather and shortfalls, and writes `data/processed/weather_scenarios.npz`. |
+| [04 · Battery Sizing](notebooks/04_battery_sizing.ipynb) | Sweeps capacity, validates the selected sizes on 2023-2024 Toronto weather and saves the sizing plan. |
+| [05 · Final Evaluation](notebooks/05_final_evaluation.ipynb) | Evaluates the fixed sizes on the continuous 2025 Toronto record and compares unmet demand and relative capacity cost. |
+| [06 · Scenario Diagnostics](notebooks/06_scenario_diagnostics.ipynb) | Checks complete-week distribution, autocorrelation and cross-variable correlation using the exact scenario archive used for sizing. |
 
-The first weather download requires internet access. Later runs reuse the annual archives. Git excludes the raw data and generated scenarios. Keep the ZIP files, manifest and scenario archive together to reuse the exact inputs. Running Notebook 03 again replaces the scenario archive.
+The first run needs internet access for the weather downloads in Notebooks 01 and 05. Git excludes raw weather and generated outputs. Keep the annual ZIP files, `data/raw/weather/manifest.json`, `data/processed/weather_scenarios.npz` and `data/processed/battery_sizing_plan.json` together to replay the reference run. Notebook 05 caches its 2025 ZIP under `data/raw/weather/holdout/`.
 
-## Planned sizing comparison
-
-Start with Toronto 2018–2022 alone. Compare it with four alternatives, each adding 260 weeks from one source.
-
-| Additional source | Question |
-| --- | --- |
-| Resampled Toronto, 2018–2022 | Does reusing historical weeks improve the sizing decision? |
-| Earlier Toronto, 2013–2017 | Does a longer local history improve the decision? |
-| Hamilton Airport, 2018–2022 | Does nearby weather add useful variation? |
-| Temporal WGAN-GP | Do generated weeks improve the decision beyond the historical alternatives? |
-
-Use the same turbine, demand, battery constraints, cost assumptions and reliability target for every method. Select the least-cost feasible candidate for each method and flag any method with no feasible candidate.
-
-Validate on continuous Toronto weather from 2023–2024. Freeze the design before evaluating 2025. Compare capacity, storage cost, unmet energy and target attainment, carrying stored energy across midnight.
+To repeat the sizing run with newly generated scenarios, run Notebook 03 and then Notebook 04 to produce a matching plan. Training on different hardware or software can change the synthetic weeks and selected sizes.
 
 ## Project guide
 
-See the [methodology and glossary](docs/methodology.md) for equations, data splits and archive contents. The [design decisions](docs/decisions.md) explain the assumptions and alternatives. The [Python package](src/wind_battery/) contains the reusable implementation.
+See the [methodology and glossary](docs/methodology.md#glossary) for equations, evaluation results and terms such as MMD and autocorrelation. The [design decisions](docs/decisions.md) explain the 35% threshold, the starting-charge rule, the cost assumption and the limits of the comparison. The [Python package](src/wind_battery/) contains the reusable implementation.

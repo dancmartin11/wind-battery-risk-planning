@@ -8,7 +8,7 @@ The experiment follows one hypothetical microgrid in Toronto. It measures three 
 | Generation shortfall | Before battery dispatch | Wind generation falls below the reference load. The energy deficit sums the missing energy over those hours. |
 | Unmet demand | After battery dispatch | Energy that wind generation and the battery together cannot supply. |
 
-The weekly scenario comparisons measure generation shortfalls. The final sizing comparison will measure unmet demand.
+The weekly scenario comparisons measure generation shortfalls. The sizing and continuous evaluation measure unmet demand after battery dispatch.
 
 ## 1. Weather records
 
@@ -19,9 +19,9 @@ The weekly scenario comparisons measure generation shortfalls. The final sizing 
 | `training` | Toronto | 2018–2022 | 43,824 | Fit preprocessing and the generator, define demand and resample weeks |
 | `earlier_history` | Toronto | 2013–2017 | 43,824 | Compare a longer local history |
 | `regional` | Hamilton Airport | 2018–2022 | 43,824 | Compare nearby weather on matching dates |
-| `validation` | Toronto | 2023–2024 | 17,544 | Reserve for validation |
+| `validation` | Toronto | 2023–2024 | 17,544 | Validate the selected sizes |
 
-One site-hour is one hour at one location. A one-day sample from 2024 checks the API schema and units. The training statistics and model fit use Toronto 2018–2022 only. The current manifest excludes Toronto 2025, which is reserved for the final evaluation.
+One site-hour is one hour at one location. A one-day sample from 2024 checks the API schema and units. The training statistics and model fit use Toronto 2018–2022 only. Notebook 05 retrieves Toronto 2025 separately for the final evaluation. The 8,760 test hours are cached in `data/raw/weather/holdout/` and stay outside the original manifest.
 
 ### Archive checks
 
@@ -217,11 +217,71 @@ Load the archive with `np.load(path, allow_pickle = False)`. The `metadata` entr
 
 The original Toronto baseline remains in the weather manifest. The scenario archive contains the four additions. Keep each weekly window separate during scenario analysis. Joining unrelated weeks would create artificial transitions.
 
-### Planned evaluation
+## 7. Battery sizing on planning weeks
 
-Compare the original training baseline with each of the four additions separately. Apply the same battery assumptions, starting-charge rule, capacity candidates, costs and reliability target across methods. Select the least-cost candidate meeting the target and report infeasibility if none qualifies.
+[Notebook 04](../notebooks/04_battery_sizing.ipynb) builds the baseline from 260 complete, non-overlapping Toronto training weeks. The last 144 hours of the training record form a partial week and stay outside the sweep. Each augmented method adds 260 weeks from one source. Within each set the weeks have equal weight.
 
-Evaluate the selected capacities on continuous Toronto weather for 2023–2024. Freeze the design before the final 2025 evaluation. Report capacity, cost, unmet energy and whether each method met the target. The weekly results above describe one training run and one set of draws. Performance on unseen weather remains an open question.
+Start the battery empty in each planning week and carry charge forward through its 168 hours. Apply the same 5.294 kW reference load, 10 kW grid-side charge and discharge limit, and 95% efficiency in each direction. The weekly comparison uses total unmet energy divided by total demand. Each week has the same duration and load, so the mean of the weekly shares gives the same result.
+
+### Feasibility and capacity selection
+
+With zero storage, the baseline left 50.08% of demand unmet. A capacity of 1,596 kWh can accept an entire week of charging at the power limit after charge losses. That is the weekly charging bound, calculated as 168 h × 10 kW × 0.95. Even at that bound, the baseline left 29.64% unmet because the timing of surplus, the empty start and conversion losses still apply.
+
+Set an illustrative target of at most 35% of total demand unmet. Sweep 0-200 kWh in 5 kWh steps, 225-500 kWh in 25 kWh steps, and 1,596 kWh as the charging bound. Select the smallest tested capacity that reaches the target. Compute the P90 of weekly unmet energy to describe the more severe weeks for each selected case.
+
+| Planning method | Selected usable capacity | Planning demand unmet | P90 weekly unmet energy | Demand unmet at charging bound |
+| --- | ---: | ---: | ---: | ---: |
+| Toronto only | 90 kWh | 34.72% | 570.88 kWh | 29.64% |
+| Toronto + resampled Toronto | 105 kWh | 34.93% | 584.41 kWh | 30.81% |
+| Toronto + earlier Toronto | 90 kWh | 34.84% | 576.97 kWh | 29.55% |
+| Toronto + Hamilton Airport | No qualifying size | N/A | N/A | 35.08% |
+| Toronto + WGAN-GP | 75 kWh | 34.80% | 542.84 kWh | 27.90% |
+
+Hamilton missed the target by 0.08 percentage points even at the weekly charging bound. Under the same starting state, charge limit and efficiencies, raising energy capacity beyond that bound cannot recover the remaining deficit.
+
+## 8. Continuous evaluation on unseen weather
+
+Notebook 04 evaluates each selected size over the full 17,544 hours of Toronto weather from 2023-2024. The battery starts empty at the beginning of 2023 and carries its charge into 2024. Section 6 then writes `data/processed/battery_sizing_plan.json` with the capacities selected on planning weeks, the validation results, the 35% target, simulation inputs and the manifest and scenario archive digests.
+
+[Notebook 05](../notebooks/05_final_evaluation.ipynb) uses the saved plan to evaluate the same sizes on the 8,760 hours of 2025. Each battery starts empty at the beginning of this separate run. Charge carries forward hour by hour through the year. The Toronto-only and earlier Toronto methods selected the same size and share one dispatch result in each period. Hamilton has no selected capacity to evaluate.
+
+| Usable capacity | 2023-2024 unmet demand | 2025 unmet demand | 2025 unmet energy | 2025 hours with unmet load | Capacity cost index |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 75 kWh | 40.43% | 31.59% | 14,650.94 kWh | 3,342 | 83.33 |
+| 90 kWh | 38.96% | 30.09% | 13,952.82 kWh | 3,168 | 100.00 |
+| 105 kWh | 37.68% | 28.83% | 13,367.98 kWh | 3,027 | 116.67 |
+
+Every selected size missed the target in validation and met it in the 2025 test. Relative to Toronto alone, WGAN-GP selected 16.7% less usable capacity and left 698.12 kWh more demand unmet in 2025. The capacity cost index sets the 90 kWh Toronto-only choice to 100 and assumes the same cost per usable kWh at the fixed power rating. The index covers the cost of energy capacity only.
+
+## 9. Additional checks on the scenario archive
+
+[Notebook 06](../notebooks/06_scenario_diagnostics.ipynb) verifies the scenario archive and weather manifest digests against the saved plan. It compares each 260-week addition with the same 260 Toronto training weeks used in Notebook 04. The diagnostics describe this sample and use the archives saved before the final evaluation.
+
+### Distribution of complete weeks
+
+Apply the Notebook 03 rainfall transform and per-feature standardization fitted on the full Toronto training record. Flatten each week into one vector of 672 values, preserving the order of hours and features. Use a Gaussian radial basis function kernel with a bandwidth equal to the median Euclidean distance between distinct Toronto reference week vectors. Hold that bandwidth fixed across sources.
+
+Use the biased empirical maximum mean discrepancy (MMD) of Gretton et al. (2012). Its square is the mean kernel similarity within the reference sample plus the mean similarity within the comparison sample minus twice the mean cross-sample similarity. Each within-sample mean includes self-pairs. Take the square root to report MMD. The bandwidth rule adapts the median distance heuristic to one fixed reference distribution.
+
+- [Gretton et al. (2012), A Kernel Two-Sample Test](https://jmlr.org/papers/v13/gretton12a.html)
+- [Garreau et al., Large Sample Analysis of the Median Heuristic](https://arxiv.org/abs/1707.07269)
+
+### Autocorrelation and cross-variable correlation
+
+For temperature and wind speed, subtract the mean of each week and calculate the sample autocorrelation for lags 1-24 hours. The denominator is the sum of squared deviations over the full week. Omit constant weeks from the autocorrelation calculation. Average the curves across weeks for each source, then take the mean absolute error over the 24 lags relative to Toronto. [NIST autocorrelation definition](https://www.itl.nist.gov/div898/handbook/eda/section3/eda35c.htm)
+
+For each source, build a Pearson correlation matrix from the four variables matched by hour, using their original units. Subtract the Toronto matrix. The Frobenius norm is the square root of the sum of squared differences across all 16 matrix entries.
+
+| Added source | Gaussian MMD | Temperature ACF MAE | Wind ACF MAE | Correlation Frobenius error |
+| --- | ---: | ---: | ---: | ---: |
+| Resampled Toronto | 0.0449 | 0.0257 | 0.0132 | 0.0477 |
+| Earlier Toronto | 0.0592 | 0.0221 | 0.0184 | 0.1527 |
+| Hamilton Airport | 0.0697 | 0.0278 | 0.0248 | 0.1189 |
+| WGAN-GP | 0.1176 | 0.1770 | 0.0855 | 0.1998 |
+
+WGAN-GP had the largest discrepancy in all four columns. Toronto's average temperature autocorrelation at a 24-hour lag was 0.38, compared with -0.03 for WGAN-GP. Wind autocorrelation was 0.94 and 0.93 at one hour, respectively, then 0.18 and 0.05 at 12 hours. The heatmap's largest absolute cross-variable change was about +0.10 in the humidity-rain correlation.
+
+Read the metrics within each column. They summarize different properties and use different scales. Historical draws can repeat or overlap, and the resampled Toronto sample comes from the same record as the reference. The table ranks these samples descriptively. It contains no significance tests or pass thresholds.
 
 ## Development assistance
 
@@ -229,8 +289,31 @@ Generative AI assisted with interpreting the wind and battery equations, develop
 
 ## Glossary
 
-- **Manifest** identifies the annual weather archives assigned to each data split.
-- **Stride** is the interval between successive window starts.
-- **Clipping** replaces a value outside a specified range with the nearest allowed value.
-- **P10, P90 and P99** are the 10th, 90th and 99th percentiles of the stated quantity.
-- **Power (kW)** is a rate. **Energy (kWh)** is power accumulated over time.
+| Term | Meaning in this project |
+| --- | --- |
+| ACF (autocorrelation function) | Correlation of a variable with itself at successive lags. The 24-hour temperature ACF checks how strongly temperatures tend to recur one day apart within a week. |
+| Battery capacity (kWh) | Usable energy the battery can store. The capacity sweep compares sizes while holding the battery power limit fixed. |
+| Capacity cost index | Relative cost of usable energy capacity at an assumed common cost per kWh. The 90 kWh Toronto-only choice is 100. |
+| Clipping | Replaces values outside specified bounds with the nearest boundary. In the generated weather it can create additional exact-zero rain and wind values. |
+| Critic | The network that scores observed and generated weeks during WGAN-GP training. Its score guides generator updates. |
+| Curtailment | Wind generation left unused after serving demand and charging the battery within its limits. |
+| ERA5 reanalysis | A gridded estimate of past weather that combines a model with historical observations. The project requests the same product for all sites and periods. |
+| Frobenius norm | Square root of the sum of squared entries of a matrix. Here those entries are differences between two weather correlation matrices. |
+| Generation shortfall | The gap when wind generation is below load, measured before battery dispatch. Consecutive shortfall hours form a run. |
+| Holdout | The separate 2025 Toronto record used once the sizing choices and settings were fixed. |
+| Kernel bandwidth | The distance scale that controls how quickly Gaussian similarity falls as two weeks differ. It is fixed from Toronto for the MMD comparisons. |
+| Lag | Time between the observations being compared. A lag of 12 means observations 12 hours apart. |
+| MAE (mean absolute error) | Average size of a difference regardless of sign. For ACF, average the absolute difference from the Toronto curve over lags 1-24. |
+| Manifest and SHA-256 digest | The manifest lists the annual ZIP archives in each weather split. A SHA-256 digest is a fingerprint of the exact file bytes. |
+| MMD (maximum mean discrepancy) | A kernel-based difference between two distributions. Here it summarizes how closely one set of complete weather weeks matches the Toronto reference. |
+| P10, P90 and P99 | The 10th, 90th and 99th percentiles. P90 weekly unmet energy summarizes the upper end of unmet energy across weeks. |
+| Pearson correlation | A measure of the direction and strength of a linear relationship between two variables. For the correlation matrix, each pair uses values from the same hour. |
+| Power (kW) and energy (kWh) | Power is the rate at which energy is supplied, stored or used. One kW sustained for one hour delivers one kWh. |
+| RBF kernel (radial basis function) | A similarity function based on distance between inputs. The Gaussian RBF used here assigns higher similarity to pairs of weeks that are closer after scaling. |
+| Reliability target | The maximum permitted share of total demand left unmet. This experiment uses an illustrative target of 35%. |
+| State of charge | Energy stored in the battery at a given point in the dispatch simulation, tracked here in kWh. |
+| Stride | Time between successive window starts. A 24-hour stride makes consecutive 168-hour windows overlap by six days. |
+| Unmet demand | Energy that remains unsupplied after wind generation and battery discharge. The unmet share divides this energy by total demand. |
+| Validation | The 2023-2024 continuous Toronto record that checks the sizes chosen from the planning weeks before the 2025 final test. |
+| WGAN-GP | Wasserstein generative adversarial network with gradient penalty. It generates complete weather weeks from random noise and compares them with training weeks through a critic. |
+| Weekly charging bound | Capacity large enough to accept every hour of charging at the power limit during an empty-start week. It gives a lower bound on unmet demand under the fixed weekly dispatch settings. |

@@ -40,7 +40,7 @@ The illustrative 100 kWh capacity lets us inspect dispatch before selecting a si
 
 Complete shortfalls longer than 72 hours accounted for 25.30% of the training deficit energy across complete runs. A 168-hour window can represent longer events while retaining 260 non-overlapping weeks. A 336-hour window would leave 130. Starting every 24 hours gives the generator 1,820 weekly windows and lets it see an event at different positions within a week.
 
-Successive windows share six days. A week also cannot contain the full 238-hour training event. Continuous evaluation on held-out weather will retain long events and the battery history leading into them.
+Successive windows share six days. A week also cannot contain the full 238-hour training event. Continuous evaluation on unseen weather retains long events and the battery history leading into them.
 
 ### Give every additional source the same number of weeks
 
@@ -70,7 +70,7 @@ The penalty weight of 10, five critic updates per generator update and Adam sett
 
 Use the final epoch of the fixed training budget. The critic score gap narrowed during training, while generator loss rose near the end. A shift in the critic's scoring scale can change generator loss even if the gap stays similar. The curves help diagnose training, but they cannot establish which epoch produces the best weather.
 
-No comparison across checkpoints or random seeds has established an optimum. Any later model selection should use validation data and leave Toronto 2025 untouched until the final evaluation.
+No comparison across checkpoints or random seeds has established an optimum. Model selection remains a separate experiment. This run holds the epoch-50 generator fixed for the sizing and evaluation.
 
 ### Record out-of-range values before correcting them
 
@@ -82,7 +82,7 @@ Clipping moves values outside a bound to the boundary itself. Negative rain and 
 
 Hourly cumulative distributions show whether the generator reproduces values across the range of each weather variable. They lose the order of hours. Weekly exceedance curves show how often long runs and large energy deficits occur.
 
-In the reference sample, the synthetic and resampled Toronto shortfall frequencies differed by 0.80 percentage points. The synthetic 90th percentile of the longest weekly run was 26 hours shorter. The sizing experiment will test whether that difference leads to a capacity that leaves more demand unmet on unseen Toronto weather.
+In the reference sample, the synthetic and resampled Toronto shortfall frequencies differed by 0.80 percentage points. The synthetic 90th percentile of the longest weekly run was 26 hours shorter. The capacity comparison shows how these shorter events can matter downstream. The generated sample led to a smaller battery and that size left more energy unmet than the Toronto-only choice in both continuous periods.
 
 ## Reproducibility and evaluation
 
@@ -92,6 +92,35 @@ Keep the weather manifest with its annual ZIP archives. Store each additional sc
 
 The archive records the weather manifest digest, feature order and simulation inputs so the sizing notebook can check its inputs without relying on Jupyter memory. The export saves the generated weeks and omits model weights. Keep the archive to reuse this exact sample because training can vary with the device, software and order of execution.
 
-### Judge each method by the capacity it selects
+### Set the weekly reliability target using the Toronto baseline
 
-Keep the Toronto baseline, starting-charge rule, battery limits, cost assumptions and reliability target consistent across methods. Report when no candidate meets the target. Evaluate the selected capacities on continuous Toronto weather, first in 2023–2024 and finally in 2025 after the design is fixed. A close match to the historical wind distribution alone cannot establish a better sizing decision.
+With no storage, the baseline left 50.08% of demand unmet. With enough capacity to accept every eligible charge under the weekly assumptions, it still left 29.64% unmet. A 35% target captures about three quarters of that available improvement and gives the experiment a common sizing rule. The target is illustrative for this hypothetical microgrid.
+
+Test capacities in 5 kWh steps through 200 kWh to resolve differences near the threshold. Use wider steps through 500 kWh and include the weekly charging bound of 1,596 kWh. Keep the smallest tested size that passes and report when a method has no qualifying size.
+
+### Use the same battery start rule within each comparison
+
+Start each independent planning week empty because the weeks can come from unrelated dates, locations and sources. Carry charge continuously through the 2023-2024 validation run and, after one empty start for the separate test, through all of 2025. In each set, charging and discharge are limited to 10 kW. With enough stored energy, this covers the full load. During surplus, it caps how quickly the battery can recharge.
+
+Use the same 260 non-overlapping Toronto weeks in all planning methods. Add one matched-size scenario set at a time. Each added source therefore supplies half of the weeks in its augmented case. Repeated and overlapping draws can give some events more weight, including in resampled Toronto.
+
+### Save the sizing inputs before using the final year
+
+Notebook 04 saves the planning-selected sizes, validation results, target and simulation settings in `battery_sizing_plan.json`. Notebook 05 keeps those inputs fixed for 2025. The final year is cached separately from the manifest used to build the plan. Notebook 06 checks both input digests so the diagnostics describe the same weeks that produced the sizing choices.
+
+### Compare capacity cost using a common unit cost
+
+Under a common positive cost per usable kWh and a fixed power rating, the smallest qualifying capacity also has the lowest modeled capacity cost. The cost index divides each selected capacity by 90 kWh and multiplies by 100. Installation, power equipment and operating costs are outside the index.
+
+### Pair weather diagnostics with the sizing results
+
+MMD compares the distribution of complete weeks. Temperature and wind autocorrelation measure how each variable carries across hours. Pearson correlation and the Frobenius norm check same-hour relationships across variables. Together with the shortfall charts, these checks explain which weather patterns the generated sample captures poorly.
+
+Fix the Gaussian bandwidth from the Toronto reference to keep MMD scores comparable across sources. Compute autocorrelation separately in each week to avoid creating hourly pairs across unrelated windows. Read the metrics descriptively because the comparison sets can repeat or overlap and resampled Toronto draws from the reference's underlying years.
+
+## Considerations for interpreting the results
+
+- **Weather period.** The 75 kWh and 90 kWh sizes passed in 2025 and missed the target in 2023-2024. The additional unmet energy from 75 kWh was about 698 kWh in 2025. A smaller battery that passes in one year can still provide less reliable service across other weather periods.
+- **Scenario horizon.** A 168-hour week cannot contain the full 238-hour training shortfall. Starting each weekly simulation empty also affects which surplus can be stored and used. Continuous evaluation preserves longer events and the charge leading into them.
+- **Generator scope.** The experiment evaluates a single WGAN-GP run and 260 generated weeks. In this sample, rainfall was too frequent and sustained shortfalls were shorter than in resampled Toronto. The generator's performance may change with the seed, training budget or window length.
+- **Engineering scope.** The fixed load, turbine curve, energy capacity, power limit and efficiencies describe a hypothetical system. The 35% target supports a comparison within that model. A site-specific design would need a service requirement and calibrated local inputs.
