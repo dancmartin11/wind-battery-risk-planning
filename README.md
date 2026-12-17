@@ -1,5 +1,13 @@
 # Wind and Battery Risk Planning
 
+| At a glance | |
+| --- | --- |
+| **Question** | Do synthetic weather scenarios help choose a smaller battery that still meets a reliability target on unseen weather? |
+| **Data** | Hourly ERA5 weather via Open-Meteo: Toronto 2018 to 2025 (2023-2024 for validation, 2025 held out for the final test) and Hamilton Airport for comparison |
+| **Method** | Wind power and battery dispatch simulation, a temporal WGAN-GP that generates 260 weeks of weather, and a capacity sweep against a 35% unmet-demand target |
+| **Result** | Synthetic weeks cut the selected battery from 90 kWh to 75 kWh (16.7% less capacity). Both sizes met the target in 2025 and missed it in 2023-2024, and the generator reproduced rain poorly |
+| **Status** | Academic study complete (December 2026) |
+
 How much storage does a wind-powered microgrid in Toronto need to meet a reliability target? This project tests whether adding weather scenarios from a generative model helps select a battery that meets the same target with less capacity on unseen weather.
 
 Adding synthetic weeks reduced the selected capacity from **90 kWh to 75 kWh**. Both sizes met the **35% unmet-demand target** in 2025. The 75 kWh battery left about **698 kWh** more demand unmet that year, and both sizes missed the target in 2023-2024.
